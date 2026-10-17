@@ -1,0 +1,23 @@
+{
+  "name": "com.hevul.addressablescenehandling",
+  "version": "1.0.0",
+  "displayName": "Addressable Scene Handling",
+  "description": "Standalone additive scene management system powered by Unity Addressables with auto-generated typed scene keys, customizable transition routes (From -> To), loading scenes, and canvas screen faders.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "dependencies": {
+    "com.unity.addressables": "2.9.1",
+    "com.unity.ugui": "2.0.0"
+  },
+  "keywords": [
+    "addressables",
+    "scenes",
+    "scene-management",
+    "transitions",
+    "fader",
+    "loading-screen"
+  ],
+  "author": {
+    "name": "Hevul"
+  }
+}

@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
+  m_Name: Default Local Group
+  m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
+  m_GroupName: Default Local Group
+  m_GUID: b7fbe5a428973cd42ab8ef4876de0a36
+  m_SerializeEntries:
+  - m_GUID: 83c94d12c45e8940bb2241aa91823103
+    m_Address: Assets/_AddresablesSceneHandling/Scenes/DemoAdditiveScene_1.unity
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 84d94d12c45e8940bb2241aa91823104
+    m_Address: Assets/_AddresablesSceneHandling/Scenes/DemoAdditiveScene_2.unity
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  m_ReadOnly: 0
+  m_Settings: {fileID: 11400000, guid: 9229ccfa2f873324e90df3edc4f3f3fd, type: 2}
+  m_SchemaSet:
+    m_Schemas:
+    - {fileID: 11400000, guid: 4f1d9d6afb43df64e9f43f424ea82abd, type: 2}
+    - {fileID: 11400000, guid: 186a169ab29eb064f85e8d1423e299c8, type: 2}
