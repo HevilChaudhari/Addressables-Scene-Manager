@@ -8,19 +8,24 @@ namespace AddresablesSceneHandling.Editor
     [CustomEditor(typeof(AddressableSceneManager))]
     public class AddressableSceneManagerEditor : UnityEditor.Editor
     {
+        private SerializedProperty enableTransitionsProp;
         private SerializedProperty registeredScenesProp;
         private SerializedProperty transitionRulesProp;
         private SerializedProperty initialSceneKeyProp;
         private SerializedProperty loadInitialSceneOnStartProp;
         private SerializedProperty defaultTransitionStyleProp;
+        private SerializedProperty defaultLoadingVisualTypeProp;
         private SerializedProperty loadingSceneReferenceProp;
+        private SerializedProperty loadingPrefabReferenceProp;
         private SerializedProperty minimumLoadingTimeProp;
+        private SerializedProperty smoothTransitionProp;
+        private SerializedProperty smoothTransitionDurationProp;
         private SerializedProperty faderDurationProp;
         private SerializedProperty faderColorProp;
 
         private SerializedProperty currentSceneKeyProp;
         private SerializedProperty isTransitioningProp;
-        private SerializedProperty isLoadingSceneCurrentlyLoadedProp;
+        private SerializedProperty isLoadingScreenActiveProp;
 
         private ReorderableList sceneList;
         private ReorderableList rulesList;
@@ -28,19 +33,24 @@ namespace AddresablesSceneHandling.Editor
 
         private void OnEnable()
         {
+            enableTransitionsProp = serializedObject.FindProperty("enableTransitions");
             registeredScenesProp = serializedObject.FindProperty("registeredScenes");
             transitionRulesProp = serializedObject.FindProperty("transitionRules");
             initialSceneKeyProp = serializedObject.FindProperty("initialSceneKey");
             loadInitialSceneOnStartProp = serializedObject.FindProperty("loadInitialSceneOnStart");
             defaultTransitionStyleProp = serializedObject.FindProperty("defaultTransitionStyle");
+            defaultLoadingVisualTypeProp = serializedObject.FindProperty("defaultLoadingVisualType");
             loadingSceneReferenceProp = serializedObject.FindProperty("loadingSceneReference");
+            loadingPrefabReferenceProp = serializedObject.FindProperty("loadingPrefabReference");
             minimumLoadingTimeProp = serializedObject.FindProperty("minimumLoadingTime");
+            smoothTransitionProp = serializedObject.FindProperty("smoothTransition");
+            smoothTransitionDurationProp = serializedObject.FindProperty("smoothTransitionDuration");
             faderDurationProp = serializedObject.FindProperty("faderDuration");
             faderColorProp = serializedObject.FindProperty("faderColor");
 
             currentSceneKeyProp = serializedObject.FindProperty("currentSceneKey");
             isTransitioningProp = serializedObject.FindProperty("isTransitioning");
-            isLoadingSceneCurrentlyLoadedProp = serializedObject.FindProperty("isLoadingSceneCurrentlyLoaded");
+            isLoadingScreenActiveProp = serializedObject.FindProperty("isLoadingScreenActive");
 
             InitializeSceneList();
             InitializeRulesList();
@@ -91,7 +101,9 @@ namespace AddresablesSceneHandling.Editor
                 {
                     var elem = transitionRulesProp.GetArrayElementAtIndex(index);
                     var styleProp = elem.FindPropertyRelative("transitionStyle");
-                    var customLoadingProp = elem.FindPropertyRelative("customLoadingScene");
+                    var visualTypeProp = elem.FindPropertyRelative("loadingVisualType");
+                    var customLoadingSceneProp = elem.FindPropertyRelative("customLoadingScene");
+                    var customLoadingPrefabProp = elem.FindPropertyRelative("customLoadingPrefab");
                     var style = (SceneTransitionStyle)styleProp.enumValueIndex;
 
                     float lineHeight = EditorGUIUtility.singleLineHeight;
@@ -102,9 +114,16 @@ namespace AddresablesSceneHandling.Editor
 
                     if (style == SceneTransitionStyle.LoadingScene)
                     {
-                        // Custom loading scene property height (AssetReference can take extra height) + Min Time row
-                        float loadPropHeight = EditorGUI.GetPropertyHeight(customLoadingProp, true);
-                        height += loadPropHeight + spacing + lineHeight + spacing;
+                        // Visual Type row
+                        height += lineHeight + spacing;
+
+                        var vType = (LoadingVisualType)visualTypeProp.enumValueIndex;
+                        float refPropHeight = vType == LoadingVisualType.Scene
+                            ? EditorGUI.GetPropertyHeight(customLoadingSceneProp, true)
+                            : EditorGUI.GetPropertyHeight(customLoadingPrefabProp, true);
+
+                        // Ref prop + Min Time + Smooth transition
+                        height += refPropHeight + spacing + (lineHeight + spacing) * 2;
                     }
                     else if (style == SceneTransitionStyle.ScreenFader)
                     {
@@ -119,8 +138,12 @@ namespace AddresablesSceneHandling.Editor
                     var fromProp = element.FindPropertyRelative("fromSceneKey");
                     var toProp = element.FindPropertyRelative("toSceneKey");
                     var styleProp = element.FindPropertyRelative("transitionStyle");
-                    var customLoadingProp = element.FindPropertyRelative("customLoadingScene");
+                    var visualTypeProp = element.FindPropertyRelative("loadingVisualType");
+                    var customLoadingSceneProp = element.FindPropertyRelative("customLoadingScene");
+                    var customLoadingPrefabProp = element.FindPropertyRelative("customLoadingPrefab");
                     var minTimeProp = element.FindPropertyRelative("customMinimumLoadingTime");
+                    var smoothProp = element.FindPropertyRelative("smoothTransition");
+                    var smoothDurProp = element.FindPropertyRelative("customSmoothTransitionDuration");
                     var faderDurProp = element.FindPropertyRelative("faderDuration");
                     var faderColorProp = element.FindPropertyRelative("faderColor");
 
@@ -148,13 +171,39 @@ namespace AddresablesSceneHandling.Editor
                     if (style == SceneTransitionStyle.LoadingScene)
                     {
                         y += lineHeight + spacing;
-                        float loadPropHeight = EditorGUI.GetPropertyHeight(customLoadingProp, true);
-                        Rect loadRefRect = new Rect(rect.x, y, rect.width, loadPropHeight);
-                        EditorGUI.PropertyField(loadRefRect, customLoadingProp, new GUIContent("Custom Loading Scene"), true);
+                        Rect vTypeRect = new Rect(rect.x, y, rect.width, lineHeight);
+                        EditorGUI.PropertyField(vTypeRect, visualTypeProp, new GUIContent("Visual Type"));
 
-                        y += loadPropHeight + spacing;
+                        var vType = (LoadingVisualType)visualTypeProp.enumValueIndex;
+                        y += lineHeight + spacing;
+
+                        if (vType == LoadingVisualType.Scene)
+                        {
+                            float loadPropHeight = EditorGUI.GetPropertyHeight(customLoadingSceneProp, true);
+                            Rect loadRefRect = new Rect(rect.x, y, rect.width, loadPropHeight);
+                            EditorGUI.PropertyField(loadRefRect, customLoadingSceneProp, new GUIContent("Custom Loading Scene"), true);
+                            y += loadPropHeight + spacing;
+                        }
+                        else
+                        {
+                            float prefabPropHeight = EditorGUI.GetPropertyHeight(customLoadingPrefabProp, true);
+                            Rect prefabRefRect = new Rect(rect.x, y, rect.width, prefabPropHeight);
+                            EditorGUI.PropertyField(prefabRefRect, customLoadingPrefabProp, new GUIContent("Custom Loading Prefab"), true);
+                            y += prefabPropHeight + spacing;
+                        }
+
                         Rect minTimeRect = new Rect(rect.x, y, rect.width, lineHeight);
                         EditorGUI.PropertyField(minTimeRect, minTimeProp, new GUIContent("Min Loading Time (s)"));
+
+                        y += lineHeight + spacing;
+                        float halfSmooth = (rect.width - 10f) * 0.5f;
+                        Rect smoothRect = new Rect(rect.x, y, halfSmooth, lineHeight);
+                        Rect smoothDurRect = new Rect(rect.x + halfSmooth + 10f, y, halfSmooth, lineHeight);
+                        EditorGUI.PropertyField(smoothRect, smoothProp, new GUIContent("Smooth Fade"));
+                        if (smoothProp.boolValue)
+                        {
+                            EditorGUI.PropertyField(smoothDurRect, smoothDurProp, GUIContent.none);
+                        }
                     }
                     else if (style == SceneTransitionStyle.ScreenFader)
                     {
@@ -175,6 +224,13 @@ namespace AddresablesSceneHandling.Editor
 
             EditorGUILayout.Space(6);
             DrawStatusCard();
+
+            EditorGUILayout.Space(10);
+            EditorGUILayout.LabelField("Transitions Master Control", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.PropertyField(enableTransitionsProp, new GUIContent("Enable Transitions", "When disabled, all scenes load instantly without internal transitions, allowing third-party tools or external scripts to manage transitions."));
+            }
 
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Startup Setup", EditorStyles.boldLabel);
@@ -209,17 +265,38 @@ namespace AddresablesSceneHandling.Editor
                 var currentStyle = (SceneTransitionStyle)defaultTransitionStyleProp.enumValueIndex;
                 if (currentStyle == SceneTransitionStyle.LoadingScene)
                 {
-                    EditorGUILayout.PropertyField(loadingSceneReferenceProp, new GUIContent("Fallback Loading Scene"));
+                    EditorGUILayout.PropertyField(defaultLoadingVisualTypeProp, new GUIContent("Loading Visual Type"));
+
+                    var visualType = (LoadingVisualType)defaultLoadingVisualTypeProp.enumValueIndex;
+                    if (visualType == LoadingVisualType.Scene)
+                    {
+                        EditorGUILayout.PropertyField(loadingSceneReferenceProp, new GUIContent("Fallback Loading Scene"));
+                    }
+                    else
+                    {
+                        EditorGUILayout.PropertyField(loadingPrefabReferenceProp, new GUIContent("Fallback Loading Prefab"));
+                    }
+
                     EditorGUILayout.PropertyField(minimumLoadingTimeProp, new GUIContent("Min Loading Display Time (s)"));
+
+                    EditorGUILayout.PropertyField(smoothTransitionProp, new GUIContent("Smooth Transition", "Smoothly fades between the scene and loading screen to prevent sudden popping."));
+                    if (smoothTransitionProp.boolValue)
+                    {
+                        EditorGUILayout.PropertyField(smoothTransitionDurationProp, new GUIContent("Smooth Transition Duration (s)"));
+                    }
                 }
                 else if (currentStyle == SceneTransitionStyle.ScreenFader)
                 {
                     EditorGUILayout.PropertyField(faderDurationProp, new GUIContent("Fallback Fader Duration (s)"));
                     EditorGUILayout.PropertyField(faderColorProp, new GUIContent("Fallback Fader Color"));
                 }
-                else
+                else if (currentStyle == SceneTransitionStyle.DirectInstant)
                 {
                     EditorGUILayout.HelpBox("Direct Instant: Swaps scenes directly without loading screen or screen fade.", MessageType.Info);
+                }
+                else if (currentStyle == SceneTransitionStyle.None)
+                {
+                    EditorGUILayout.HelpBox("None: Transitions are completely disabled. External scripts can hook into AddressableSceneEvents to run their own custom transitions.", MessageType.Info);
                 }
             }
 
@@ -250,7 +327,7 @@ namespace AddresablesSceneHandling.Editor
                 EditorGUILayout.LabelField("Scene Manager Runtime Status", EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("Current Active Scene Key:", string.IsNullOrEmpty(currentSceneKeyProp.stringValue) ? "(None / Bootstrap)" : currentSceneKeyProp.stringValue);
                 EditorGUILayout.LabelField("Is Transitioning:", isTransitioningProp.boolValue ? "YES (Loading in progress)" : "NO (Idle)");
-                EditorGUILayout.LabelField("Loading Scene Visible:", isLoadingSceneCurrentlyLoadedProp.boolValue ? "YES" : "NO");
+                EditorGUILayout.LabelField("Loading Screen Active:", isLoadingScreenActiveProp.boolValue ? "YES" : "NO");
             }
         }
 

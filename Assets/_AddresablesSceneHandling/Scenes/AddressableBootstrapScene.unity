@@ -397,47 +397,53 @@ MonoBehaviour:
       m_EditorAssetChanged: 0
     description: Assets/_AddresablesSceneHandling/Scenes/DemoAdditiveScene_2.unity
   transitionRules:
-  - fromSceneKey: SceneA
-    toSceneKey: SceneB
-    transitionStyle: 1
+  - fromSceneKey: 
+    toSceneKey: 
+    transitionStyle: 0
+    loadingVisualType: 0
     customLoadingScene:
       m_AssetGUID: 
       m_SubObjectName: 
       m_SubObjectType: 
       m_SubObjectGUID: 
       m_EditorAssetChanged: 0
-    customMinimumLoadingTime: 0
-    faderDuration: 1
-    faderColor: {r: 1, g: 0, b: 0, a: 1}
-    description: 
-  - fromSceneKey: SceneB
-    toSceneKey: SceneA
-    transitionStyle: 2
-    customLoadingScene:
+    customLoadingPrefab:
       m_AssetGUID: 
       m_SubObjectName: 
       m_SubObjectType: 
       m_SubObjectGUID: 
       m_EditorAssetChanged: 0
     customMinimumLoadingTime: 0
+    smoothTransition: 0
+    customSmoothTransitionDuration: 0
     faderDuration: 0
     faderColor: {r: 0, g: 0, b: 0, a: 0}
     description: 
   initialSceneKey: SceneA
   loadInitialSceneOnStart: 1
-  defaultTransitionStyle: 1
+  enableTransitions: 1
+  defaultTransitionStyle: 0
+  defaultLoadingVisualType: 0
   loadingSceneReference:
     m_AssetGUID: 82b94d12c45e8940bb2241aa91823102
     m_SubObjectName: 
     m_SubObjectType: 
     m_SubObjectGUID: 
     m_EditorAssetChanged: 0
-  minimumLoadingTime: 0.6
-  faderDuration: 0.35
-  faderColor: {r: 0, g: 0, b: 0, a: 1}
+  loadingPrefabReference:
+    m_AssetGUID: 
+    m_SubObjectName: 
+    m_SubObjectType: 
+    m_SubObjectGUID: 
+    m_EditorAssetChanged: 0
+  minimumLoadingTime: 2
+  smoothTransition: 1
+  smoothTransitionDuration: 0.25
+  faderDuration: 2
+  faderColor: {r: 1, g: 0, b: 0, a: 1}
   currentSceneKey: 
   isTransitioning: 0
-  isLoadingSceneCurrentlyLoaded: 0
+  isLoadingScreenActive: 0
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

@@ -36,16 +36,33 @@ namespace AddresablesSceneHandling
         [Tooltip("Automatically load the initial scene on Start().")]
         [SerializeField] private bool loadInitialSceneOnStart = true;
 
+        [Header("Transitions Configuration")]
+        [Tooltip("Master switch to enable or disable built-in transitions. When false, scenes load directly without visual interruptions so external scripts/plugins can manage custom transitions.")]
+        [SerializeField] private bool enableTransitions = true;
+
         [Header("Default Transition Settings (Fallback)")]
         [Tooltip("Default transition style used when no specific routing rule matches.")]
         [SerializeField] private SceneTransitionStyle defaultTransitionStyle = SceneTransitionStyle.LoadingScene;
 
-        [Tooltip("Default Addressable loading scene/screen.")]
+        [Tooltip("Choose whether the loading screen is an Additive Scene or a UI Prefab instantiated onto an overlay Canvas.")]
+        [SerializeField] private LoadingVisualType defaultLoadingVisualType = LoadingVisualType.Scene;
+
+        [Tooltip("Default Addressable loading scene.")]
         [SerializeField] private AssetReference loadingSceneReference;
 
-        [Tooltip("Minimum time in seconds to display the loading scene so it doesn't flicker on rapid loads.")]
-        [Range(0f, 3f)]
+        [Tooltip("Default Addressable loading UI prefab.")]
+        [SerializeField] private AssetReference loadingPrefabReference;
+
+        [Tooltip("Minimum time in seconds to display the loading screen so it doesn't flicker on rapid loads. The next scene will NOT activate until this duration is reached.")]
+        [Range(0f, 10f)]
         [SerializeField] private float minimumLoadingTime = 0.5f;
+
+        [Tooltip("Smoothly fade transition between the previous scene, loading screen, and next scene to avoid sudden popping/cuts.")]
+        [SerializeField] private bool smoothTransition = true;
+
+        [Tooltip("Duration of the smooth alpha cross-fade between scenes and loading screen.")]
+        [Range(0.05f, 1f)]
+        [SerializeField] private float smoothTransitionDuration = 0.25f;
 
         [Tooltip("Duration of fade-out and fade-in when using ScreenFader style.")]
         [Range(0.1f, 2f)]
@@ -57,7 +74,7 @@ namespace AddresablesSceneHandling
         [Header("Runtime Status (Read-Only)")]
         [SerializeField] private string currentSceneKey = string.Empty;
         [SerializeField] private bool isTransitioning = false;
-        [SerializeField] private bool isLoadingSceneCurrentlyLoaded = false;
+        [SerializeField] private bool isLoadingScreenActive = false;
 
         // Current Active Content Scene Trackers
         private AsyncOperationHandle<SceneInstance>? currentSceneHandle;
@@ -67,6 +84,11 @@ namespace AddresablesSceneHandling
         private AsyncOperationHandle<SceneInstance>? loadingSceneHandle;
         private SceneInstance loadingSceneInstance;
 
+        // Loading Prefab Trackers
+        private AsyncOperationHandle<GameObject>? loadingPrefabHandle;
+        private GameObject loadingPrefabGameObject;
+        private Canvas loadingOverlayCanvas;
+
         // Fast Lookup Dictionary
         private readonly Dictionary<string, AddressableSceneEntry> registryMap = new Dictionary<string, AddressableSceneEntry>(StringComparer.OrdinalIgnoreCase);
 
@@ -74,13 +96,25 @@ namespace AddresablesSceneHandling
         private TaskCompletionSource<SceneInstance> currentTaskCompletionSource;
 
         // Public Accessors
+        public bool EnableTransitions
+        {
+            get => enableTransitions;
+            set => enableTransitions = value;
+        }
         public string CurrentSceneKey => currentSceneKey;
         public bool IsTransitioning => isTransitioning;
-        public bool IsLoadingSceneCurrentlyLoaded => isLoadingSceneCurrentlyLoaded;
+        public bool IsLoadingScreenActive => isLoadingScreenActive;
+        [Obsolete("Use IsLoadingScreenActive instead.")]
+        public bool IsLoadingSceneCurrentlyLoaded => isLoadingScreenActive;
         public SceneTransitionStyle DefaultTransitionStyle
         {
             get => defaultTransitionStyle;
             set => defaultTransitionStyle = value;
+        }
+        public LoadingVisualType DefaultLoadingVisualType
+        {
+            get => defaultLoadingVisualType;
+            set => defaultLoadingVisualType = value;
         }
         public IReadOnlyList<AddressableSceneEntry> RegisteredScenes => registeredScenes;
         public IReadOnlyList<SceneTransitionRule> TransitionRules => transitionRules;
@@ -259,12 +293,28 @@ namespace AddresablesSceneHandling
             // Resolve rule parameters
             SceneTransitionRule matchedRule = ResolveTransitionRule(currentSceneKey, targetKey);
 
-            SceneTransitionStyle activeStyle = styleOverride ?? (matchedRule != null ? matchedRule.transitionStyle : defaultTransitionStyle);
+            // If global transitions are disabled, active style is forced to None
+            SceneTransitionStyle activeStyle;
+            if (!enableTransitions)
+            {
+                activeStyle = SceneTransitionStyle.None;
+            }
+            else
+            {
+                activeStyle = styleOverride ?? (matchedRule != null ? matchedRule.transitionStyle : defaultTransitionStyle);
+            }
+
+            LoadingVisualType activeVisualType = matchedRule != null ? matchedRule.loadingVisualType : defaultLoadingVisualType;
+
             AssetReference activeLoadingScene = (matchedRule != null && matchedRule.customLoadingScene != null && matchedRule.customLoadingScene.RuntimeKeyIsValid())
                 ? matchedRule.customLoadingScene
                 : loadingSceneReference;
 
-            float activeMinLoadingTime = (matchedRule != null && matchedRule.customMinimumLoadingTime > 0)
+            AssetReference activeLoadingPrefab = (matchedRule != null && matchedRule.customLoadingPrefab != null && matchedRule.customLoadingPrefab.RuntimeKeyIsValid())
+                ? matchedRule.customLoadingPrefab
+                : loadingPrefabReference;
+
+            float activeMinLoadingTime = (matchedRule != null && matchedRule.customMinimumLoadingTime >= 0)
                 ? matchedRule.customMinimumLoadingTime
                 : minimumLoadingTime;
 
@@ -274,7 +324,12 @@ namespace AddresablesSceneHandling
 
             Color activeFaderColor = matchedRule != null ? matchedRule.faderColor : faderColor;
 
-            // Step 1: Handle visual intro transition (Loading scene or Screen fader)
+            bool activeSmoothTransition = matchedRule != null ? matchedRule.smoothTransition : smoothTransition;
+            float activeSmoothDuration = (matchedRule != null && matchedRule.customSmoothTransitionDuration > 0)
+                ? matchedRule.customSmoothTransitionDuration
+                : smoothTransitionDuration;
+
+            // Step 1: Handle visual intro transition (Loading Screen or Screen Fader)
             SceneFader fader = null;
             if (activeStyle == SceneTransitionStyle.ScreenFader)
             {
@@ -287,25 +342,69 @@ namespace AddresablesSceneHandling
             }
             else if (activeStyle == SceneTransitionStyle.LoadingScene)
             {
-                bool hasLoadingRef = activeLoadingScene != null && activeLoadingScene.RuntimeKeyIsValid();
-                if (hasLoadingRef && !isLoadingSceneCurrentlyLoaded)
+                if (activeVisualType == LoadingVisualType.Scene)
                 {
-                    var loadScreenHandle = Addressables.LoadSceneAsync(activeLoadingScene, LoadSceneMode.Additive, true);
-                    while (!loadScreenHandle.IsDone)
+                    bool hasLoadingRef = activeLoadingScene != null && activeLoadingScene.RuntimeKeyIsValid();
+                    if (hasLoadingRef && !isLoadingScreenActive)
                     {
-                        yield return null;
-                    }
+                        var loadScreenHandle = Addressables.LoadSceneAsync(activeLoadingScene, LoadSceneMode.Additive, true);
+                        while (!loadScreenHandle.IsDone)
+                        {
+                            yield return null;
+                        }
 
-                    if (loadScreenHandle.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        loadingSceneHandle = loadScreenHandle;
-                        loadingSceneInstance = loadScreenHandle.Result;
-                        isLoadingSceneCurrentlyLoaded = true;
-                        SceneManager.SetActiveScene(loadingSceneInstance.Scene);
+                        if (loadScreenHandle.Status == AsyncOperationStatus.Succeeded)
+                        {
+                            loadingSceneHandle = loadScreenHandle;
+                            loadingSceneInstance = loadScreenHandle.Result;
+                            isLoadingScreenActive = true;
+                            SceneManager.SetActiveScene(loadingSceneInstance.Scene);
+
+                            if (activeSmoothTransition)
+                            {
+                                fader = SceneFader.Instance ?? SceneFader.CreateDefaultFader();
+                                if (fader != null)
+                                {
+                                    // Smoothly reveal loading screen from previous scene
+                                    yield return fader.FadeOutRoutine(activeSmoothDuration * 0.5f);
+                                    yield return fader.FadeInRoutine(activeSmoothDuration * 0.5f);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            Debug.LogWarning("[AddressableSceneManager] Loading scene failed to load additively. Proceeding without it.");
+                        }
                     }
-                    else
+                }
+                else if (activeVisualType == LoadingVisualType.Prefab)
+                {
+                    bool hasPrefabRef = activeLoadingPrefab != null && activeLoadingPrefab.RuntimeKeyIsValid();
+                    if (hasPrefabRef && !isLoadingScreenActive)
                     {
-                        Debug.LogWarning("[AddressableSceneManager] Loading scene failed to load additively. Proceeding without it.");
+                        EnsureLoadingOverlayCanvas();
+
+                        var loadPrefabHandle = Addressables.InstantiateAsync(activeLoadingPrefab, loadingOverlayCanvas.transform);
+                        while (!loadPrefabHandle.IsDone)
+                        {
+                            yield return null;
+                        }
+
+                        if (loadPrefabHandle.Status == AsyncOperationStatus.Succeeded)
+                        {
+                            loadingPrefabHandle = loadPrefabHandle;
+                            loadingPrefabGameObject = loadPrefabHandle.Result;
+                            isLoadingScreenActive = true;
+
+                            if (activeSmoothTransition)
+                            {
+                                yield return FadeCanvasGroupRoutine(loadingPrefabGameObject, 0f, 1f, activeSmoothDuration);
+                            }
+                        }
+                        else
+                        {
+                            Debug.LogWarning("[AddressableSceneManager] Loading prefab failed to instantiate. Proceeding without it.");
+                        }
                     }
                 }
             }
@@ -326,11 +425,14 @@ namespace AddresablesSceneHandling
                 AddressableSceneEvents.TriggerSceneUnloaded(prevKey);
             }
 
-            // Step 3: Load target scene additively
-            AsyncOperationHandle<SceneInstance> targetLoadHandle = Addressables.LoadSceneAsync(addressableKey, LoadSceneMode.Additive, true);
+            // Step 3: Load target scene with activateOnLoad = false (deferred activation)
+            // This guarantees the scene does NOT run Awake/Start or display until loading time has elapsed!
+            AsyncOperationHandle<SceneInstance> targetLoadHandle = Addressables.LoadSceneAsync(addressableKey, LoadSceneMode.Additive, false);
 
             while (!targetLoadHandle.IsDone)
             {
+                // When activateOnLoad is false, PercentComplete reaches 1.0 when downloading/loading into memory finishes
+                // and the handle is ready to be activated.
                 float progress = Mathf.Clamp01(targetLoadHandle.PercentComplete);
                 AddressableSceneEvents.TriggerSceneLoadProgress(progress);
                 yield return null;
@@ -350,13 +452,36 @@ namespace AddresablesSceneHandling
                 {
                     yield return fader.FadeInRoutine(activeFaderDuration);
                 }
+                DismissLoadingScreen();
 
                 currentTaskCompletionSource?.TrySetException(new Exception(errorMsg));
                 currentTaskCompletionSource = null;
                 yield break;
             }
 
-            // Target scene loaded successfully
+            // Step 4: Enforce minimum loading timer BEFORE activating the target scene
+            if (activeStyle == SceneTransitionStyle.LoadingScene && isLoadingScreenActive && activeMinLoadingTime > 0f)
+            {
+                float elapsed = Time.realtimeSinceStartup - transitionStartTime;
+                while (elapsed < activeMinLoadingTime)
+                {
+                    yield return null;
+                    elapsed = Time.realtimeSinceStartup - transitionStartTime;
+                }
+            }
+
+            // Step 5: Now that targetLoadHandle.IsDone == true AND minimum time elapsed, activate the scene
+            AddressableSceneEvents.TriggerSceneLoadProgress(0.95f);
+            var activateOp = targetLoadHandle.Result.ActivateAsync();
+            if (activateOp != null)
+            {
+                while (!activateOp.isDone)
+                {
+                    yield return null;
+                }
+            }
+
+            // Target scene loaded & activated successfully
             currentSceneHandle = targetLoadHandle;
             currentSceneInstance = targetLoadHandle.Result;
             currentSceneKey = targetKey;
@@ -364,36 +489,10 @@ namespace AddresablesSceneHandling
             // Set active scene so newly instantiated GameObjects and scene lighting/skybox take effect
             SceneManager.SetActiveScene(currentSceneInstance.Scene);
 
-            // Step 4: Handle visual outro transition
-            if (activeStyle == SceneTransitionStyle.LoadingScene && isLoadingSceneCurrentlyLoaded)
+            // Step 6: Dismiss Loading Screen or Fade back in
+            if (activeStyle == SceneTransitionStyle.LoadingScene && isLoadingScreenActive)
             {
-                // Enforce minimum display time for loading scene to prevent jarring flash
-                if (activeMinLoadingTime > 0f)
-                {
-                    float elapsed = Time.realtimeSinceStartup - transitionStartTime;
-                    if (elapsed < activeMinLoadingTime)
-                    {
-                        yield return new WaitForSecondsRealtime(activeMinLoadingTime - elapsed);
-                    }
-                }
-
-                // Unload loading scene
-                if (loadingSceneHandle.HasValue && loadingSceneHandle.Value.IsValid())
-                {
-                    var unloadLoadingHandle = Addressables.UnloadSceneAsync(loadingSceneHandle.Value, true);
-                    while (!unloadLoadingHandle.IsDone)
-                    {
-                        yield return null;
-                    }
-
-                    loadingSceneHandle = null;
-                    isLoadingSceneCurrentlyLoaded = false;
-
-                    if (currentSceneInstance.Scene.IsValid() && currentSceneInstance.Scene.isLoaded)
-                    {
-                        SceneManager.SetActiveScene(currentSceneInstance.Scene);
-                    }
-                }
+                yield return DismissLoadingScreenRoutine(activeSmoothTransition, activeSmoothDuration);
             }
             else if (activeStyle == SceneTransitionStyle.ScreenFader && fader != null)
             {
@@ -408,6 +507,127 @@ namespace AddresablesSceneHandling
             currentTaskCompletionSource = null;
 
             Debug.Log($"[AddressableSceneManager] Scene '{targetKey}' loaded successfully via {(matchedRule != null ? "custom rule" : "default")}.");
+        }
+
+        private void EnsureLoadingOverlayCanvas()
+        {
+            if (loadingOverlayCanvas != null) return;
+
+            var canvasGo = new GameObject("[AddressableLoadingOverlayCanvas]");
+            DontDestroyOnLoad(canvasGo);
+            loadingOverlayCanvas = canvasGo.AddComponent<Canvas>();
+            loadingOverlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            loadingOverlayCanvas.sortingOrder = 32760; // Render on top of everything
+
+            var scaler = canvasGo.AddComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+
+            canvasGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+        }
+
+        private IEnumerator DismissLoadingScreenRoutine(bool smooth, float duration)
+        {
+            if (smooth && duration > 0f)
+            {
+                // Smooth fade out of loading visual
+                if (loadingPrefabGameObject != null)
+                {
+                    yield return FadeCanvasGroupRoutine(loadingPrefabGameObject, 1f, 0f, duration);
+                }
+                else
+                {
+                    var fader = SceneFader.Instance ?? SceneFader.CreateDefaultFader();
+                    if (fader != null)
+                    {
+                        yield return fader.FadeOutRoutine(duration * 0.5f);
+                    }
+                }
+            }
+
+            // Unload loading prefab if active
+            if (loadingPrefabHandle.HasValue && loadingPrefabHandle.Value.IsValid())
+            {
+                Addressables.ReleaseInstance(loadingPrefabGameObject);
+                loadingPrefabHandle = null;
+                loadingPrefabGameObject = null;
+            }
+
+            // Unload loading scene if active
+            if (loadingSceneHandle.HasValue && loadingSceneHandle.Value.IsValid())
+            {
+                var unloadLoadingHandle = Addressables.UnloadSceneAsync(loadingSceneHandle.Value, true);
+                while (!unloadLoadingHandle.IsDone)
+                {
+                    yield return null;
+                }
+
+                loadingSceneHandle = null;
+            }
+
+            isLoadingScreenActive = false;
+
+            if (currentSceneInstance.Scene.IsValid() && currentSceneInstance.Scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(currentSceneInstance.Scene);
+            }
+
+            if (smooth && duration > 0f)
+            {
+                var fader = SceneFader.Instance;
+                if (fader != null)
+                {
+                    yield return fader.FadeInRoutine(duration * 0.5f);
+                }
+            }
+        }
+
+        private IEnumerator FadeCanvasGroupRoutine(GameObject target, float fromAlpha, float toAlpha, float duration)
+        {
+            if (target == null) yield break;
+
+            var cg = target.GetComponent<CanvasGroup>();
+            if (cg == null)
+            {
+                cg = target.AddComponent<CanvasGroup>();
+            }
+
+            cg.alpha = fromAlpha;
+            float elapsed = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = duration > 0f ? elapsed / duration : 1f;
+                if (cg != null)
+                {
+                    cg.alpha = Mathf.Lerp(fromAlpha, toAlpha, t);
+                }
+                yield return null;
+            }
+
+            if (cg != null)
+            {
+                cg.alpha = toAlpha;
+            }
+        }
+
+        private void DismissLoadingScreen()
+        {
+            if (loadingPrefabHandle.HasValue && loadingPrefabHandle.Value.IsValid())
+            {
+                Addressables.ReleaseInstance(loadingPrefabGameObject);
+                loadingPrefabHandle = null;
+                loadingPrefabGameObject = null;
+            }
+
+            if (loadingSceneHandle.HasValue && loadingSceneHandle.Value.IsValid())
+            {
+                Addressables.UnloadSceneAsync(loadingSceneHandle.Value, true);
+                loadingSceneHandle = null;
+            }
+
+            isLoadingScreenActive = false;
         }
 
         private object ResolveAddressableTarget(string key)
@@ -439,10 +659,7 @@ namespace AddresablesSceneHandling
             {
                 Addressables.UnloadSceneAsync(currentSceneHandle.Value, true);
             }
-            if (loadingSceneHandle.HasValue && loadingSceneHandle.Value.IsValid())
-            {
-                Addressables.UnloadSceneAsync(loadingSceneHandle.Value, true);
-            }
+            DismissLoadingScreen();
         }
     }
 }

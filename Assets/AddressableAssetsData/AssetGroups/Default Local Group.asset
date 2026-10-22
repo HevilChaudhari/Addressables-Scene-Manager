@@ -15,6 +15,11 @@ MonoBehaviour:
   m_GroupName: Default Local Group
   m_GUID: b7fbe5a428973cd42ab8ef4876de0a36
   m_SerializeEntries:
+  - m_GUID: 82b94d12c45e8940bb2241aa91823102
+    m_Address: Assets/_AddresablesSceneHandling/Scenes/AddressableLoadingScene.unity
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 83c94d12c45e8940bb2241aa91823103
     m_Address: Assets/_AddresablesSceneHandling/Scenes/DemoAdditiveScene_1.unity
     m_ReadOnly: 0
