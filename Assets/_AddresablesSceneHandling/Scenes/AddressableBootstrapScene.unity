@@ -147,7 +147,7 @@ Transform:
   m_GameObject: {fileID: 1000001}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: -10}
+  m_LocalPosition: {x: 0, y: 0.5, z: -7}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -163,7 +163,7 @@ Camera:
   m_Enabled: 1
   serializedVersion: 2
   m_ClearFlags: 2
-  m_BackGroundColor: {r: 0.1, g: 0.12, b: 0.16, a: 1}
+  m_BackGroundColor: {r: 0.043, g: 0.059, b: 0.098, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -397,8 +397,8 @@ MonoBehaviour:
       m_EditorAssetChanged: 0
     description: Assets/_AddresablesSceneHandling/Scenes/DemoAdditiveScene_2.unity
   transitionRules:
-  - fromSceneKey: 
-    toSceneKey: 
+  - fromSceneKey: SceneA
+    toSceneKey: SceneB
     transitionStyle: 0
     loadingVisualType: 0
     customLoadingScene:
@@ -413,12 +413,34 @@ MonoBehaviour:
       m_SubObjectType: 
       m_SubObjectGUID: 
       m_EditorAssetChanged: 0
-    customMinimumLoadingTime: 0
-    smoothTransition: 0
-    customSmoothTransitionDuration: 0
+    customMinimumLoadingTime: 1.2
+    smoothTransition: 1
+    customSmoothTransitionDuration: 0.25
     faderDuration: 0
     faderColor: {r: 0, g: 0, b: 0, a: 0}
-    description: 
+    description: Lobby Hub -> Gameplay Arena via Additive Loading Scene
+  - fromSceneKey: SceneB
+    toSceneKey: SceneA
+    transitionStyle: 1
+    loadingVisualType: 0
+    customLoadingScene:
+      m_AssetGUID: 
+      m_SubObjectName: 
+      m_SubObjectType: 
+      m_SubObjectGUID: 
+      m_EditorAssetChanged: 0
+    customLoadingPrefab:
+      m_AssetGUID: 
+      m_SubObjectName: 
+      m_SubObjectType: 
+      m_SubObjectGUID: 
+      m_EditorAssetChanged: 0
+    customMinimumLoadingTime: 1.2
+    smoothTransition: 1
+    customSmoothTransitionDuration: 0.25
+    faderDuration: 0.45
+    faderColor: {r: 0.027, g: 0.043, b: 0.078, a: 1}
+    description: Gameplay Arena -> Lobby Hub via Screen Fader
   initialSceneKey: SceneA
   loadInitialSceneOnStart: 1
   enableTransitions: 1
@@ -436,11 +458,11 @@ MonoBehaviour:
     m_SubObjectType: 
     m_SubObjectGUID: 
     m_EditorAssetChanged: 0
-  minimumLoadingTime: 2
+  minimumLoadingTime: 1.2
   smoothTransition: 1
   smoothTransitionDuration: 0.25
-  faderDuration: 2
-  faderColor: {r: 1, g: 0, b: 0, a: 1}
+  faderDuration: 0.45
+  faderColor: {r: 0.027, g: 0.043, b: 0.078, a: 1}
   currentSceneKey: 
   isTransitioning: 0
   isLoadingScreenActive: 0
